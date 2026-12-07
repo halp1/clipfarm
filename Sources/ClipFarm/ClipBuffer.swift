@@ -40,6 +40,11 @@ final class ClipBuffer {
     }
 
     func append(_ sample: CMSampleBuffer) {
+        // Marker buffers contain no media and cannot be used as timeline anchors.
+        guard CMSampleBufferGetNumSamples(sample) > 0,
+              CMSampleBufferGetPresentationTimeStamp(sample).isNumeric
+        else { return }
+
         lock.withLock {
             if formatDescription == nil {
                 formatDescription = CMSampleBufferGetFormatDescription(sample)

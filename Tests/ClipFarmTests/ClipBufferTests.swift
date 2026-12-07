@@ -32,6 +32,30 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertEqual(clip.samples.count, 30)
     }
 
+    func testUntimedMarkerDoesNotReplaceTheLastFrame() throws {
+        let buffer = ClipBuffer()
+        buffer.append(try videoSample(at: .zero, keyframe: true))
+        buffer.append(try videoSample(at: CMTime(value: 1, timescale: 30), keyframe: false))
+
+        var marker: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreateReady(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: nil,
+            formatDescription: nil,
+            sampleCount: 0,
+            sampleTimingEntryCount: 0,
+            sampleTimingArray: nil,
+            sampleSizeEntryCount: 0,
+            sampleSizeArray: nil,
+            sampleBufferOut: &marker
+        ), noErr)
+        buffer.append(try XCTUnwrap(marker))
+
+        let clip = try XCTUnwrap(buffer.trailing(1))
+        XCTAssertEqual(clip.start, .zero)
+        XCTAssertEqual(clip.samples.map(\.presentationTimeStamp), [.zero, CMTime(value: 1, timescale: 30)])
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1
