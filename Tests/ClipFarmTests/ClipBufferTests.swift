@@ -56,6 +56,25 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertEqual(clip.samples.map(\.presentationTimeStamp), [.zero, CMTime(value: 1, timescale: 30)])
     }
 
+    func testWindowChangesWhileSamplesAreAppended() throws {
+        let buffer = ClipBuffer(kind: .audio)
+        let samples = try (0..<1000).map {
+            try videoSample(at: CMTime(value: Int64($0), timescale: 4), keyframe: true)
+        }
+        DispatchQueue.concurrentPerform(iterations: 2) { worker in
+            if worker == 0 {
+                for sample in samples { buffer.append(sample) }
+            } else {
+                for index in samples.indices { buffer.window = Double(index % 30 + 1) }
+            }
+        }
+
+        buffer.window = 1
+        let retained = buffer.snapshot()
+        XCTAssertEqual(retained.count, 37)
+        XCTAssertEqual(retained.first?.presentationTimeStamp, CMTime(value: 963, timescale: 4))
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1

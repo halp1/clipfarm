@@ -10,6 +10,7 @@ import Foundation
 final class ClipBuffer {
     private var samples: [CMSampleBuffer] = []
     private let lock = NSLock()
+    private var retainedDuration: Double = 30
 
     /// Kept beyond the clip length so the trim always has a keyframe to start from and
     /// a little room for samples that arrive out of order.
@@ -20,8 +21,14 @@ final class ClipBuffer {
     /// Video keeps a little extra so a trim can reach back to a keyframe. Audio keeps
     /// more still, since the clip starts at whatever keyframe precedes the requested
     /// time and the audio has to cover from there.
-    var window: Double = 30 {
-        didSet { lock.withLock { trimLocked() } }
+    var window: Double {
+        get { lock.withLock { retainedDuration } }
+        set {
+            lock.withLock {
+                retainedDuration = newValue
+                trimLocked()
+            }
+        }
     }
 
     private(set) var formatDescription: CMFormatDescription?
@@ -59,7 +66,7 @@ final class ClipBuffer {
     private func trimLocked() {
         guard let newest = samples.last else { return }
         let newestTime = CMSampleBufferGetPresentationTimeStamp(newest)
-        let cutoff = CMTimeSubtract(newestTime, CMTime(seconds: window + slack, preferredTimescale: 600))
+        let cutoff = CMTimeSubtract(newestTime, CMTime(seconds: retainedDuration + slack, preferredTimescale: 600))
 
         // The slack covers a normal GOP. If its keyframe has aged out, dependent
         // frames must go with it, even if we have to wait for the next keyframe.
