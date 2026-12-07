@@ -41,6 +41,15 @@ final class AudioMixdownTests: XCTestCase {
         XCTAssertEqual(try leftSample(in: mixed, at: 10300), 0.5, accuracy: 0.001)
     }
 
+    func testTimestampRecoveryDoesNotMixASourceWithItself() throws {
+        let source = try [0, 13, 20].map {
+            try pcmSample(at: CMTime(value: Int64($0), timescale: 1000), frames: 480)
+        }
+        let mixed = AudioMixdown.mix(sources: [source], start: .zero, duration: CMTime(value: 1, timescale: 25))
+
+        XCTAssertEqual(try leftSample(in: mixed, at: 1000), 0.25, accuracy: 0.001)
+    }
+
     func testAudioOutsideVideoDoesNotCreateAnAudioTrack() throws {
         let start = CMTime(value: 100, timescale: 1)
         let video = try videoSample(at: start, duration: CMTime(value: 1, timescale: 30), keyframe: true)

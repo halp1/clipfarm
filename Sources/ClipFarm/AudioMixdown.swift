@@ -51,7 +51,11 @@ enum AudioMixdown {
                 CMSampleBufferGetFormatDescription($0)
             }).flatMap({ AVAudioFormat(cmAudioFormatDescription: $0) }) else { continue }
 
+            var sourceEnd = 0
             for run in contiguousRuns(source) {
+                // A timestamp correction can overlap the preceding run of this source.
+                // Keep its existing audio and only sum overlaps between distinct sources.
+                let firstUnmixedFrame = sourceEnd
                 guard let first = run.first else { continue }
                 let runStart = CMTimeSubtract(
                     CMSampleBufferGetPresentationTimeStamp(first),
@@ -83,11 +87,12 @@ enum AudioMixdown {
                         let pointer = channels[min(channel, sourceChannels - 1)]
                         for frame in 0..<frames {
                             let destination = writeIndex + frame
-                            guard destination >= 0, destination < totalFrames else { continue }
+                            guard destination >= firstUnmixedFrame, destination < totalFrames else { continue }
                             mixed[channel][destination] += pointer[frame]
                         }
                     }
                     writeIndex += frames
+                    sourceEnd = max(sourceEnd, writeIndex)
                     wroteAnything = true
                 }
 
@@ -99,10 +104,11 @@ enum AudioMixdown {
                         let pointer = channels[min(channel, sourceChannels - 1)]
                         for frame in 0..<frames {
                             let destination = writeIndex + frame
-                            guard destination >= 0, destination < totalFrames else { continue }
+                            guard destination >= firstUnmixedFrame, destination < totalFrames else { continue }
                             mixed[channel][destination] += pointer[frame]
                         }
                     }
+                    sourceEnd = max(sourceEnd, writeIndex + frames)
                 }
             }
         }
