@@ -111,6 +111,19 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertEqual(clip.end, CMTime(value: 61, timescale: 30))
     }
 
+    func testRepeatedTimestampsCannotFillTheAudioBuffer() throws {
+        let buffer = ClipBuffer(kind: .audio)
+        let stuck = try videoSample(at: CMTime(value: 10, timescale: 1), keyframe: true)
+        for _ in 0..<1000 { buffer.append(stuck) }
+
+        let next = try videoSample(at: CMTime(value: 11, timescale: 1), keyframe: true)
+        buffer.append(next)
+        let retained = buffer.snapshot()
+        XCTAssertEqual(retained.count, 2)
+        XCTAssertEqual(retained.first?.presentationTimeStamp, CMTime(value: 10, timescale: 1))
+        XCTAssertEqual(retained.last?.presentationTimeStamp, CMTime(value: 11, timescale: 1))
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1

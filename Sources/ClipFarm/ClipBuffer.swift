@@ -46,16 +46,19 @@ final class ClipBuffer {
 
     func append(_ sample: CMSampleBuffer) {
         // Marker buffers contain no media and cannot be used as timeline anchors.
-        guard CMSampleBufferGetNumSamples(sample) > 0,
-              CMSampleBufferGetPresentationTimeStamp(sample).isNumeric
-        else { return }
+        let timestamp = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard CMSampleBufferGetNumSamples(sample) > 0, timestamp.isNumeric else { return }
 
         lock.withLock {
-            if kind == .video,
-               let previous = samples.last,
-               !CMFormatDescriptionEqual(previous.formatDescription, otherFormatDescription: sample.formatDescription) {
-                // A passthrough clip can only use one encoder format.
-                samples.removeAll()
+            if let previous = samples.last {
+                // Each capture source arrives in presentation order. A stalled clock
+                // must not keep accepting samples while the eviction cutoff stands still.
+                guard timestamp > CMSampleBufferGetPresentationTimeStamp(previous) else { return }
+                if kind == .video,
+                   !CMFormatDescriptionEqual(previous.formatDescription, otherFormatDescription: sample.formatDescription) {
+                    // A passthrough clip can only use one encoder format.
+                    samples.removeAll()
+                }
             }
             samples.append(sample)
             trimLocked()
