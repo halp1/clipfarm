@@ -58,24 +58,11 @@ enum ClipExporter {
         }
         writer.add(videoInput)
 
-        // Collect whichever audio sources were recorded and sum them into one track.
-        let clipLength = CMTimeSubtract(
-            CMSampleBufferGetPresentationTimeStamp(videoSamples.last!),
-            startTime
-        ).seconds
-        var sources: [[CMSampleBuffer]] = []
-        if let outputAudio {
-            let samples = outputAudio.samples(from: startTime)
-            if !samples.isEmpty { sources.append(samples) }
-        }
-        if let inputAudio {
-            let samples = inputAudio.samples(from: startTime)
-            if !samples.isEmpty { sources.append(samples) }
-        }
-
-        let audioSamples = sources.isEmpty
-            ? []
-            : AudioMixdown.mix(sources: sources, start: startTime, duration: max(clipLength, duration))
+        let audioSamples = mixAudio(
+            from: [outputAudio, inputAudio].compactMap { $0 },
+            videoSamples: videoSamples,
+            start: startTime
+        )
 
         var audioInput: AVAssetWriterInput?
         if !audioSamples.isEmpty {
@@ -121,6 +108,19 @@ enum ClipExporter {
             )
         }
         return url
+    }
+
+    static func mixAudio(
+        from buffers: [ClipBuffer],
+        videoSamples: [CMSampleBuffer],
+        start: CMTime
+    ) -> [CMSampleBuffer] {
+        guard let lastVideo = videoSamples.last else { return [] }
+        let end = ClipBuffer.endTime(of: lastVideo)
+        let sources = buffers.map { $0.samples(from: start, until: end) }.filter { !$0.isEmpty }
+        return sources.isEmpty
+            ? []
+            : AudioMixdown.mix(sources: sources, start: start, duration: CMTimeSubtract(end, start))
     }
 
     /// Feeds samples to an input, rebasing each one so the clip begins at zero.

@@ -31,11 +31,13 @@ enum AudioMixdown {
     static func mix(
         sources: [[CMSampleBuffer]],
         start: CMTime,
-        duration: Double
+        duration: CMTime
     ) -> [CMSampleBuffer] {
-        let format = outputFormat
-        let totalFrames = Int(duration * sampleRate) + Int(sampleRate)
+        guard duration.isNumeric, duration > .zero else { return [] }
+        let frameCount = CMTimeConvertScale(duration, timescale: CMTimeScale(sampleRate), method: .roundTowardZero)
+        let totalFrames = Int(frameCount.value)
         guard totalFrames > 0 else { return [] }
+        let format = outputFormat
 
         // One accumulator per channel, holding the whole clip.
         var mixed = [[Float]](

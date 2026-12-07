@@ -106,15 +106,11 @@ final class ClipBuffer {
         }
     }
 
-    /// Samples at or after a given time, used to line the audio up with the video.
-    func samples(from start: CMTime) -> [CMSampleBuffer] {
+    /// Samples that overlap the video interval, including packets that straddle an edge.
+    func samples(from start: CMTime, until end: CMTime) -> [CMSampleBuffer] {
         lock.withLock {
             samples.filter { sample in
-                let end = CMTimeAdd(
-                    CMSampleBufferGetPresentationTimeStamp(sample),
-                    CMSampleBufferGetDuration(sample)
-                )
-                return end >= start
+                CMSampleBufferGetPresentationTimeStamp(sample) < end && Self.endTime(of: sample) > start
             }
         }
     }
