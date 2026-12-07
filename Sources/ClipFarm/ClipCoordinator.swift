@@ -161,17 +161,34 @@ final class ClipCoordinator {
     /// its file around and nothing else deletes them.
     private func pruneStagingDirectory() {
         let cutoff = Date().addingTimeInterval(-86_400)
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: stagingDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey]
+            includingPropertiesForKeys: Array(keys)
         ) else { return }
         for entry in entries {
-            let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate
-            if let modified, modified < cutoff {
+            guard let values = try? entry.resourceValues(forKeys: keys),
+                  let modified = values.contentModificationDate
+            else { continue }
+            if Self.shouldPruneStagedFile(
+                named: entry.lastPathComponent,
+                isRegularFile: values.isRegularFile == true,
+                modified: modified,
+                cutoff: cutoff
+            ) {
                 try? FileManager.default.removeItem(at: entry)
             }
         }
+    }
+
+    nonisolated static func shouldPruneStagedFile(
+        named filename: String,
+        isRegularFile: Bool,
+        modified: Date,
+        cutoff: Date
+    ) -> Bool {
+        guard isRegularFile, modified < cutoff else { return false }
+        return filename.wholeMatch(of: #/clipfarm-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}-(?:[0-9a-f]{4}|[0-9a-f]{32})\.mp4/#) != nil
     }
 
     private func copyToFolder(_ url: URL, filename: String) throws -> URL {
