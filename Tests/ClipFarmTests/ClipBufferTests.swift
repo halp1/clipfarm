@@ -75,6 +75,22 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertEqual(retained.first?.presentationTimeStamp, CMTime(value: 963, timescale: 4))
     }
 
+    func testClipAfterVideoFormatChangeStartsAtTheNewKeyframe() throws {
+        let buffer = ClipBuffer()
+        let original = try videoFormat(width: 64)
+        let changed = try videoFormat(width: 128)
+        buffer.append(try videoSample(at: .zero, keyframe: true, format: original))
+        buffer.append(try videoSample(at: CMTime(value: 1, timescale: 30), keyframe: false, format: original))
+        buffer.append(try videoSample(at: CMTime(value: 1, timescale: 1), keyframe: true, format: changed))
+        buffer.append(try videoSample(at: CMTime(value: 31, timescale: 30), keyframe: false,
+                                      format: videoFormat(width: 128)))
+
+        let clip = try XCTUnwrap(buffer.trailing(30))
+        XCTAssertEqual(clip.start, CMTime(value: 1, timescale: 1))
+        XCTAssertEqual(clip.samples.count, 2)
+        XCTAssertTrue(clip.samples.allSatisfy { CMFormatDescriptionEqual($0.formatDescription, otherFormatDescription: changed) })
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1
@@ -104,13 +120,18 @@ final class ClipBufferTests: XCTestCase {
     }
 }
 
-func videoSample(at time: CMTime, duration: CMTime = .invalid, keyframe: Bool) throws -> CMSampleBuffer {
+func videoSample(
+    at time: CMTime,
+    duration: CMTime = .invalid,
+    keyframe: Bool,
+    format: CMFormatDescription? = nil
+) throws -> CMSampleBuffer {
     var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
     var result: CMSampleBuffer?
     let status = CMSampleBufferCreateReady(
         allocator: kCFAllocatorDefault,
         dataBuffer: nil,
-        formatDescription: nil,
+        formatDescription: format,
         sampleCount: 1,
         sampleTimingEntryCount: 1,
         sampleTimingArray: &timing,
@@ -130,4 +151,13 @@ func videoSample(at time: CMTime, duration: CMTime = .invalid, keyframe: Bool) t
         )
     }
     return sample
+}
+
+private func videoFormat(width: Int32) throws -> CMVideoFormatDescription {
+    var description: CMVideoFormatDescription?
+    XCTAssertEqual(CMVideoFormatDescriptionCreate(
+        allocator: kCFAllocatorDefault, codecType: kCMVideoCodecType_H264, width: width, height: 64,
+        extensions: nil, formatDescriptionOut: &description
+    ), noErr)
+    return try XCTUnwrap(description)
 }

@@ -31,8 +31,6 @@ final class ClipBuffer {
         }
     }
 
-    private(set) var formatDescription: CMFormatDescription?
-
     /// Audio samples are all independently decodable, so a trim can cut anywhere. Video
     /// has to keep the keyframe that the following frames depend on.
     enum Kind {
@@ -53,8 +51,11 @@ final class ClipBuffer {
         else { return }
 
         lock.withLock {
-            if formatDescription == nil {
-                formatDescription = CMSampleBufferGetFormatDescription(sample)
+            if kind == .video,
+               let previous = samples.last,
+               !CMFormatDescriptionEqual(previous.formatDescription, otherFormatDescription: sample.formatDescription) {
+                // A passthrough clip can only use one encoder format.
+                samples.removeAll()
             }
             samples.append(sample)
             trimLocked()
@@ -130,7 +131,6 @@ final class ClipBuffer {
     func removeAll() {
         lock.withLock {
             samples.removeAll()
-            formatDescription = nil
         }
     }
 

@@ -37,10 +37,10 @@ enum ClipExporter {
         to url: URL
     ) async throws -> URL {
         guard let (videoSamples, startTime) = videoBuffer.trailing(duration),
-              !videoSamples.isEmpty
+              let firstVideo = videoSamples.first
         else { throw ExportError.nothingRecorded }
 
-        guard let videoFormat = videoBuffer.formatDescription else {
+        guard let videoFormat = firstVideo.formatDescription else {
             throw ExportError.noVideoFormat
         }
 
