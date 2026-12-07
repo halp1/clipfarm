@@ -34,10 +34,12 @@ enum ClipExporter {
         videoBuffer: ClipBuffer,
         outputAudio: ClipBuffer?,
         inputAudio: ClipBuffer?,
+        endingAt saveTime: CMTime? = nil,
         to url: URL
     ) async throws -> URL {
-        guard let (videoSamples, startTime) = videoBuffer.trailing(duration),
-              let firstVideo = videoSamples.first
+        guard let (videoSamples, startTime, endTime) = videoBuffer.trailing(duration, endingAt: saveTime),
+              let firstVideo = videoSamples.first,
+              let lastVideo = videoSamples.last
         else { throw ExportError.nothingRecorded }
 
         guard let videoFormat = firstVideo.formatDescription else {
@@ -59,8 +61,8 @@ enum ClipExporter {
 
         let audioSamples = mixAudio(
             from: [outputAudio, inputAudio].compactMap { $0 },
-            videoSamples: videoSamples,
-            start: startTime
+            start: startTime,
+            end: endTime
         )
 
         var audioInput: AVAssetWriterInput?
@@ -88,9 +90,12 @@ enum ClipExporter {
 
         // Both tracks have to be fed at the same time. Finishing the video track before
         // starting the audio one leaves the writer waiting on audio that never comes.
+        let finalVideoDuration = endTime > ClipBuffer.endTime(of: lastVideo)
+            ? endTime - CMSampleBufferGetPresentationTimeStamp(lastVideo)
+            : nil
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
-                try await append(samples: videoSamples, offset: startTime, to: videoInput)
+                try await append(samples: videoSamples, offset: startTime, finalDuration: finalVideoDuration, to: videoInput)
             }
             if let audioInput {
                 group.addTask {
@@ -111,11 +116,9 @@ enum ClipExporter {
 
     static func mixAudio(
         from buffers: [ClipBuffer],
-        videoSamples: [CMSampleBuffer],
-        start: CMTime
+        start: CMTime,
+        end: CMTime
     ) -> [CMSampleBuffer] {
-        guard let lastVideo = videoSamples.last else { return [] }
-        let end = ClipBuffer.endTime(of: lastVideo)
         let sources = buffers.map { $0.samples(from: start, until: end) }.filter { !$0.isEmpty }
         return sources.isEmpty
             ? []
@@ -126,6 +129,7 @@ enum ClipExporter {
     private static func append(
         samples: [CMSampleBuffer],
         offset: CMTime,
+        finalDuration: CMTime? = nil,
         to input: AVAssetWriterInput
     ) async throws {
         let queue = DispatchQueue(label: "dev.haelp.clipfarm.export")
@@ -146,7 +150,8 @@ enum ClipExporter {
                     }
                     let sample = samples[index]
                     index += 1
-                    guard let shifted = retime(sample, by: offset) else { continue }
+                    let duration = index == samples.count ? finalDuration : nil
+                    guard let shifted = retime(sample, by: offset, duration: duration) else { continue }
                     if !input.append(shifted) {
                         finished = true
                         input.markAsFinished()
@@ -161,7 +166,11 @@ enum ClipExporter {
     }
 
     /// Moves a sample back by `offset` so the first one lands at zero.
-    private static func retime(_ sample: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+    private static func retime(
+        _ sample: CMSampleBuffer,
+        by offset: CMTime,
+        duration: CMTime?
+    ) -> CMSampleBuffer? {
         var count: CMItemCount = 0
         guard CMSampleBufferGetSampleTimingInfoArray(
             sample,
@@ -181,6 +190,9 @@ enum ClipExporter {
             entriesNeededOut: &count
         ) == noErr else { return nil }
 
+        if let duration, timings.count == 1, CMSampleBufferGetNumSamples(sample) == 1 {
+            timings[0].duration = duration
+        }
         for i in 0..<timings.count {
             if timings[i].presentationTimeStamp.isValid {
                 timings[i].presentationTimeStamp = CMTimeSubtract(

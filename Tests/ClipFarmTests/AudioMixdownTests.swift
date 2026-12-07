@@ -10,7 +10,7 @@ final class AudioMixdownTests: XCTestCase {
         let audio = ClipBuffer(kind: .audio)
         audio.append(try pcmSample(at: start, frames: 2048))
 
-        let mixed = ClipExporter.mixAudio(from: [audio], videoSamples: [video], start: start)
+        let mixed = ClipExporter.mixAudio(from: [audio], start: start, end: ClipBuffer.endTime(of: video))
 
         XCTAssertEqual(try XCTUnwrap(mixed.first).presentationTimeStamp, start)
         XCTAssertEqual(mixed.reduce(0) { $0 + $1.numSamples }, 1600)
@@ -50,6 +50,20 @@ final class AudioMixdownTests: XCTestCase {
         XCTAssertEqual(try leftSample(in: mixed, at: 1000), 0.25, accuracy: 0.001)
     }
 
+    func testAudioAfterLastChangedFrameIsIncludedThroughSave() throws {
+        let video = ClipBuffer()
+        video.append(try videoSample(at: .zero, duration: CMTime(value: 1, timescale: 30), keyframe: true))
+        let audio = ClipBuffer(kind: .audio)
+        audio.append(try pcmSample(at: CMTime(value: 1, timescale: 1), frames: 480, value: 0.25))
+        audio.append(try pcmSample(at: CMTime(value: 2, timescale: 1), frames: 480, value: 0.75))
+        let clip = try XCTUnwrap(video.trailing(2, endingAt: CMTime(value: 2, timescale: 1)))
+
+        let mixed = ClipExporter.mixAudio(from: [audio], start: clip.start, end: clip.end)
+
+        XCTAssertEqual(mixed.reduce(0) { $0 + $1.numSamples }, 96000)
+        XCTAssertEqual(try leftSample(in: mixed, at: 48240), 0.25, accuracy: 0.001)
+    }
+
     func testAudioOutsideVideoDoesNotCreateAnAudioTrack() throws {
         let start = CMTime(value: 100, timescale: 1)
         let video = try videoSample(at: start, duration: CMTime(value: 1, timescale: 30), keyframe: true)
@@ -57,7 +71,7 @@ final class AudioMixdownTests: XCTestCase {
         audio.append(try pcmSample(at: start - CMTime(value: 1, timescale: 100), frames: 480))
         audio.append(try pcmSample(at: start + CMTime(value: 1, timescale: 30), frames: 480))
 
-        XCTAssertTrue(ClipExporter.mixAudio(from: [audio], videoSamples: [video], start: start).isEmpty)
+        XCTAssertTrue(ClipExporter.mixAudio(from: [audio], start: start, end: ClipBuffer.endTime(of: video)).isEmpty)
     }
 }
 

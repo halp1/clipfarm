@@ -91,6 +91,26 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertTrue(clip.samples.allSatisfy { CMFormatDescriptionEqual($0.formatDescription, otherFormatDescription: changed) })
     }
 
+    func testIdlePictureCoversTheSaveTimeWithoutUsingLaterFrames() throws {
+        let buffer = ClipBuffer()
+        let frameDuration = CMTime(value: 1, timescale: 30)
+        buffer.append(try videoSample(at: CMTime(value: 100, timescale: 1), duration: frameDuration, keyframe: true))
+        buffer.append(try videoSample(at: CMTime(value: 103, timescale: 1), duration: frameDuration, keyframe: true))
+
+        let clip = try XCTUnwrap(buffer.trailing(2, endingAt: CMTime(value: 102, timescale: 1)))
+        XCTAssertEqual(clip.samples.count, 1)
+        XCTAssertEqual(clip.start, CMTime(value: 100, timescale: 1))
+        XCTAssertEqual(clip.end, CMTime(value: 102, timescale: 1))
+    }
+
+    func testIdleHoldIsBoundedByTheRequestedDuration() throws {
+        let buffer = ClipBuffer()
+        buffer.append(try videoSample(at: .zero, duration: CMTime(value: 1, timescale: 30), keyframe: true))
+
+        let clip = try XCTUnwrap(buffer.trailing(2, endingAt: CMTime(value: 3600, timescale: 1)))
+        XCTAssertEqual(clip.end, CMTime(value: 61, timescale: 30))
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1

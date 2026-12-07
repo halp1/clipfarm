@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 import Foundation
 import UserNotifications
 
@@ -42,7 +43,8 @@ final class ClipCoordinator {
         }
         isSaving = true
         let length = duration ?? Preferences.shared.shortcuts.first?.duration ?? 30
-        Task { await performSave(duration: length) }
+        let saveTime = CMClockGetTime(CMClockGetHostTimeClock())
+        Task { await performSave(duration: length, endingAt: saveTime) }
     }
 
     /// Saves the clip belonging to a particular shortcut.
@@ -52,7 +54,7 @@ final class ClipCoordinator {
         saveClip(duration: shortcut.duration)
     }
 
-    private func performSave(duration: Double) async {
+    private func performSave(duration: Double, endingAt saveTime: CMTime) async {
         defer { isSaving = false }
 
         let preferences = Preferences.shared
@@ -78,6 +80,7 @@ final class ClipCoordinator {
                 videoBuffer: CaptureEngine.shared.videoBuffer,
                 outputAudio: source.needsOutputDevice ? CaptureEngine.shared.audioBuffer : nil,
                 inputAudio: source.needsInputDevice ? CaptureEngine.shared.inputRecorder.buffer : nil,
+                endingAt: saveTime,
                 to: staged
             )
         } catch {

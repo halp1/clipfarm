@@ -86,17 +86,24 @@ final class ClipBuffer {
     /// The samples covering the last `duration` seconds, starting at a keyframe.
     ///
     /// Falls back to the oldest keyframe when the requested start predates the buffer.
-    func trailing(_ duration: Double) -> (samples: [CMSampleBuffer], start: CMTime)? {
+    func trailing(_ duration: Double, endingAt saveTime: CMTime? = nil)
+        -> (samples: [CMSampleBuffer], start: CMTime, end: CMTime)? {
         lock.withLock {
-            guard let newest = samples.last else { return nil }
-            let target = CMTimeSubtract(
-                Self.endTime(of: newest),
-                CMTime(seconds: duration, preferredTimescale: 600)
-            )
+            guard let newestIndex = samples.lastIndex(where: { sample in
+                guard let saveTime else { return true }
+                return CMSampleBufferGetPresentationTimeStamp(sample) <= saveTime
+            }) else { return nil }
+            let recorded = samples[...newestIndex]
+            let lastFrameEnd = Self.endTime(of: samples[newestIndex])
+            let requested = CMTime(seconds: duration, preferredTimescale: 600)
+            // A static display can stop producing frames. Hold the final frame
+            // through the save time, bounded so a long idle cannot balloon the clip.
+            let end = saveTime.map { max(lastFrameEnd, min($0, lastFrameEnd + requested)) } ?? lastFrameEnd
+            let target = end - requested
 
             var startIndex = 0
             var found = false
-            for (index, sample) in samples.enumerated() {
+            for (index, sample) in recorded.enumerated() {
                 let time = CMSampleBufferGetPresentationTimeStamp(sample)
                 guard ClipBuffer.isKeyframe(sample) else { continue }
                 if time <= target {
@@ -113,9 +120,9 @@ final class ClipBuffer {
                 }
             }
             guard found else { return nil }
-            let slice = Array(samples[startIndex...])
+            let slice = Array(recorded[startIndex...])
             guard let first = slice.first else { return nil }
-            return (slice, CMSampleBufferGetPresentationTimeStamp(first))
+            return (slice, CMSampleBufferGetPresentationTimeStamp(first), end)
         }
     }
 
