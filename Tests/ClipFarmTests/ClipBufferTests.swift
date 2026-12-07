@@ -1,0 +1,74 @@
+import CoreMedia
+import XCTest
+@testable import ClipFarm
+
+final class ClipBufferTests: XCTestCase {
+    func testEvictionKeepsTheKeyframeJustBeforeTheRequestedWindow() throws {
+        let buffer = ClipBuffer()
+        buffer.window = 2.5
+        for frame in 0...20 {
+            buffer.append(try videoSample(at: CMTime(value: Int64(frame), timescale: 4),
+                                          keyframe: frame.isMultiple(of: 4)))
+        }
+
+        let clip = try XCTUnwrap(buffer.trailing(2.5))
+        XCTAssertEqual(clip.start.seconds, 2)
+        XCTAssertTrue(ClipBuffer.isKeyframe(try XCTUnwrap(clip.samples.first)))
+    }
+
+    func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
+        let buffer = ClipBuffer()
+        buffer.window = 1
+        for second in 0...8 {
+            buffer.append(try videoSample(at: CMTime(value: Int64(second), timescale: 1),
+                                          keyframe: second == 0))
+        }
+
+        XCTAssertTrue(buffer.snapshot().isEmpty)
+        XCTAssertNil(buffer.trailing(1)?.start)
+
+        buffer.append(try videoSample(at: CMTime(value: 9, timescale: 1), keyframe: true))
+        let clip = try XCTUnwrap(buffer.trailing(1))
+        XCTAssertEqual(clip.start.seconds, 9)
+    }
+
+    func testEvictionStartsAtNextKeyframeAfterAnExpiredGroup() throws {
+        let buffer = ClipBuffer()
+        buffer.window = 10
+        for second in 0...5 {
+            buffer.append(try videoSample(at: CMTime(value: Int64(second), timescale: 1),
+                                          keyframe: second == 0 || second == 4))
+        }
+
+        buffer.window = 1
+        XCTAssertEqual(buffer.snapshot().map { $0.presentationTimeStamp.seconds }, [4, 5])
+    }
+}
+
+func videoSample(at time: CMTime, duration: CMTime = .invalid, keyframe: Bool) throws -> CMSampleBuffer {
+    var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+    var result: CMSampleBuffer?
+    let status = CMSampleBufferCreateReady(
+        allocator: kCFAllocatorDefault,
+        dataBuffer: nil,
+        formatDescription: nil,
+        sampleCount: 1,
+        sampleTimingEntryCount: 1,
+        sampleTimingArray: &timing,
+        sampleSizeEntryCount: 0,
+        sampleSizeArray: nil,
+        sampleBufferOut: &result
+    )
+    XCTAssertEqual(status, noErr)
+    let sample = try XCTUnwrap(result)
+    if !keyframe {
+        let attachments = try XCTUnwrap(CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true))
+        let first = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+        CFDictionarySetValue(
+            first,
+            Unmanaged.passUnretained(kCMSampleAttachmentKey_NotSync).toOpaque(),
+            Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
+        )
+    }
+    return sample
+}

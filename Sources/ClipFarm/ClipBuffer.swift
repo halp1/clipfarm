@@ -56,23 +56,13 @@ final class ClipBuffer {
         let newestTime = CMSampleBufferGetPresentationTimeStamp(newest)
         let cutoff = CMTimeSubtract(newestTime, CMTime(seconds: window + slack, preferredTimescale: 600))
 
-        switch kind {
-        case .audio:
-            // Any audio sample can be dropped on its own.
-            let firstKeepable = samples.firstIndex {
-                CMSampleBufferGetPresentationTimeStamp($0) >= cutoff
-            } ?? samples.count
-            if firstKeepable > 0 { samples.removeFirst(firstKeepable) }
-
-        case .video:
-            var firstKeepable = 0
-            for (index, sample) in samples.enumerated() {
-                let time = CMSampleBufferGetPresentationTimeStamp(sample)
-                if time >= cutoff { break }
-                if ClipBuffer.isKeyframe(sample) { firstKeepable = index }
-            }
-            if firstKeepable > 0 { samples.removeFirst(firstKeepable) }
-        }
+        // The slack covers a normal GOP. If its keyframe has aged out, dependent
+        // frames must go with it, even if we have to wait for the next keyframe.
+        let firstKeepable = samples.firstIndex { sample in
+            CMSampleBufferGetPresentationTimeStamp(sample) >= cutoff
+                && (kind == .audio || ClipBuffer.isKeyframe(sample))
+        } ?? samples.count
+        if firstKeepable > 0 { samples.removeFirst(firstKeepable) }
     }
 
     /// Everything currently held, oldest first.
