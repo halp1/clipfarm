@@ -44,7 +44,6 @@ enum ClipExporter {
             throw ExportError.noVideoFormat
         }
 
-        try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
         let videoInput = AVAssetWriterInput(
@@ -205,13 +204,13 @@ enum ClipExporter {
         return output
     }
 
-    /// A filename that sorts by date and will not collide on the CDN.
-    static func makeFilename(at date: Date = Date()) -> String {
+    /// A filename that sorts by date and uses the full UUID to avoid collisions.
+    static func makeFilename(at date: Date = Date(), id: UUID = UUID()) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         formatter.locale = Locale(identifier: "en_US_POSIX")
         let stamp = formatter.string(from: date)
-        let suffix = String(UUID().uuidString.prefix(4)).lowercased()
+        let suffix = id.uuidString.lowercased().replacingOccurrences(of: "-", with: "")
         return "clipfarm-\(stamp)-\(suffix).mp4"
     }
 }
