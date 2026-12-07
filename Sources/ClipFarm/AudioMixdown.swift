@@ -137,25 +137,19 @@ enum AudioMixdown {
         var current: [CMSampleBuffer] = []
         var expectedNext: CMTime?
 
+        let tolerance = CMTime(value: 2, timescale: 1000)
         for sample in samples {
             let timestamp = CMSampleBufferGetPresentationTimeStamp(sample)
-            if let expectedNext {
-                // Half a buffer of slack absorbs ordinary rounding between callbacks.
-                let drift = abs(CMTimeSubtract(timestamp, expectedNext).seconds)
-                if drift > 0.02 {
-                    runs.append(current)
-                    current = []
-                }
+            var position = expectedNext ?? timestamp
+            // Compare against the run's PCM timeline so small gaps cannot accumulate.
+            if CMTimeAbsoluteValue(CMTimeSubtract(timestamp, position)) > tolerance {
+                runs.append(current)
+                current = []
+                position = timestamp
             }
             current.append(sample)
-            let frames = CMSampleBufferGetNumSamples(sample)
-            let rate = CMSampleBufferGetFormatDescription(sample)
-                .flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mSampleRate }
-                ?? sampleRate
-            expectedNext = CMTimeAdd(
-                timestamp,
-                CMTime(value: CMTimeValue(frames), timescale: CMTimeScale(rate))
-            )
+            let duration = CMSampleBufferGetDuration(sample)
+            expectedNext = duration.isNumeric ? CMTimeAdd(position, duration) : nil
         }
         if !current.isEmpty { runs.append(current) }
         return runs

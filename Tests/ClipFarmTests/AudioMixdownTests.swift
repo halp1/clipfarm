@@ -17,6 +17,30 @@ final class AudioMixdownTests: XCTestCase {
         XCTAssertEqual(ClipBuffer.endTime(of: try XCTUnwrap(mixed.last)), CMTime(value: 3001, timescale: 30))
     }
 
+    func testShortGapDoesNotShiftTheNextAudioPacketEarlier() throws {
+        let start = CMTime(value: 100, timescale: 1)
+        let first = try pcmSample(at: start, frames: 480, value: 0.25)
+        let second = try pcmSample(at: start + CMTime(value: 1, timescale: 50), frames: 480, value: 0.5)
+
+        let mixed = AudioMixdown.mix(sources: [[first, second]], start: start, duration: CMTime(value: 1, timescale: 25))
+        XCTAssertEqual(try leftSample(in: mixed, at: 240), 0.25, accuracy: 0.001)
+        XCTAssertEqual(try leftSample(in: mixed, at: 720), 0, accuracy: 0.001)
+        XCTAssertEqual(try leftSample(in: mixed, at: 1000), 0.5, accuracy: 0.001)
+    }
+
+    func testSmallTimestampDifferencesCannotAccumulateIntoAVDrift() throws {
+        let start = CMTime(value: 100, timescale: 1)
+        let source = try (0...20).map { index in
+            try pcmSample(at: start + CMTime(value: Int64(21 * index), timescale: 2000),
+                          frames: 480, value: index == 20 ? 0.5 : 0)
+        }
+
+        let mixed = AudioMixdown.mix(sources: [source], start: start, duration: CMTime(value: 1, timescale: 4))
+
+        XCTAssertEqual(try leftSample(in: mixed, at: 9700), 0, accuracy: 0.001)
+        XCTAssertEqual(try leftSample(in: mixed, at: 10300), 0.5, accuracy: 0.001)
+    }
+
     func testAudioOutsideVideoDoesNotCreateAnAudioTrack() throws {
         let start = CMTime(value: 100, timescale: 1)
         let video = try videoSample(at: start, duration: CMTime(value: 1, timescale: 30), keyframe: true)
@@ -64,4 +88,22 @@ private func pcmSample(at time: CMTime, frames: Int, value: Float = 0.25) throws
         bufferList: pcm.audioBufferList
     ), noErr)
     return sample
+}
+
+private func leftSample(in packets: [CMSampleBuffer], at frame: Int) throws -> Float {
+    var start = 0
+    for packet in packets {
+        let end = start + packet.numSamples
+        defer { start = end }
+        guard frame < end else { continue }
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: AudioMixdown.outputFormat,
+                                                  frameCapacity: AVAudioFrameCount(packet.numSamples)))
+        pcm.frameLength = AVAudioFrameCount(packet.numSamples)
+        XCTAssertEqual(CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            packet, at: 0, frameCount: Int32(packet.numSamples), into: pcm.mutableAudioBufferList
+        ), noErr)
+        return try XCTUnwrap(pcm.floatChannelData?[0])[frame - start]
+    }
+    XCTFail("Missing audio frame \(frame)")
+    return .nan
 }
