@@ -200,15 +200,31 @@ final class ClipCoordinator {
             )
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try Self.copyToAvailableFilename(
+            filename,
+            in: folder,
+            copy: { try FileManager.default.copyItem(at: url, to: $0) }
+        )
+    }
+
+    nonisolated static func copyToAvailableFilename(
+        _ filename: String,
+        in folder: URL,
+        copy: (URL) throws -> Void
+    ) throws -> URL {
+        let base = (filename as NSString).deletingPathExtension
+        let ext = (filename as NSString).pathExtension
         var destination = folder.appendingPathComponent(filename)
         var attempt = 1
-        while FileManager.default.fileExists(atPath: destination.path) {
-            let base = (filename as NSString).deletingPathExtension
-            destination = folder.appendingPathComponent("\(base)-\(attempt).mp4")
-            attempt += 1
+        while true {
+            do {
+                try copy(destination)
+                return destination
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                destination = folder.appendingPathComponent("\(base)-\(attempt).\(ext)")
+                attempt += 1
+            }
         }
-        try FileManager.default.copyItem(at: url, to: destination)
-        return destination
     }
 
     private func copyFileToClipboard(_ url: URL) {

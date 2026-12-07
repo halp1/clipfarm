@@ -31,4 +31,16 @@ final class ClipDestinationTests: XCTestCase {
             ), shouldPrune, name)
         }
     }
+
+    func testFolderCopyRetriesWhenDestinationIsAlreadyOccupied() throws {
+        let folder = URL(fileURLWithPath: "/virtual-clips", isDirectory: true)
+        var attempts: [String] = []
+        let destination = try ClipCoordinator.copyToAvailableFilename("clip.mp4", in: folder) {
+            attempts.append($0.lastPathComponent)
+            if $0.lastPathComponent == "clip.mp4" { throw CocoaError(.fileWriteFileExists) }
+        }
+
+        XCTAssertEqual(attempts, ["clip.mp4", "clip-1.mp4"])
+        XCTAssertEqual(destination.lastPathComponent, "clip-1.mp4")
+    }
 }
