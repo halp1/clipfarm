@@ -16,6 +16,22 @@ final class ClipBufferTests: XCTestCase {
         XCTAssertTrue(ClipBuffer.isKeyframe(try XCTUnwrap(clip.samples.first)))
     }
 
+    func testTrailingDurationCountsTheLastFramesPlaybackTime() throws {
+        let buffer = ClipBuffer()
+        let frameDuration = CMTime(value: 1, timescale: 30)
+        for frame in 0..<60 {
+            buffer.append(try videoSample(
+                at: CMTime(value: Int64(frame), timescale: 30),
+                duration: frameDuration,
+                keyframe: frame.isMultiple(of: 30)
+            ))
+        }
+
+        let clip = try XCTUnwrap(buffer.trailing(1))
+        XCTAssertEqual(clip.start, CMTime(value: 1, timescale: 1))
+        XCTAssertEqual(clip.samples.count, 30)
+    }
+
     func testEvictionDropsExpiredGroupWhenNoNewKeyframeArrives() throws {
         let buffer = ClipBuffer()
         buffer.window = 1

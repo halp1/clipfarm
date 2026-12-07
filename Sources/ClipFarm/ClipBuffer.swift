@@ -72,13 +72,14 @@ final class ClipBuffer {
 
     /// The samples covering the last `duration` seconds, starting at a keyframe.
     ///
-    /// Returns nothing when the buffer has not filled up enough to contain a keyframe
-    /// before the requested start.
+    /// Falls back to the oldest keyframe when the requested start predates the buffer.
     func trailing(_ duration: Double) -> (samples: [CMSampleBuffer], start: CMTime)? {
         lock.withLock {
             guard let newest = samples.last else { return nil }
-            let newestTime = CMSampleBufferGetPresentationTimeStamp(newest)
-            let target = CMTimeSubtract(newestTime, CMTime(seconds: duration, preferredTimescale: 600))
+            let target = CMTimeSubtract(
+                Self.endTime(of: newest),
+                CMTime(seconds: duration, preferredTimescale: 600)
+            )
 
             var startIndex = 0
             var found = false
@@ -135,6 +136,12 @@ final class ClipBuffer {
             let end = CMSampleBufferGetPresentationTimeStamp(last)
             return CMTimeSubtract(end, start).seconds
         }
+    }
+
+    static func endTime(of sample: CMSampleBuffer) -> CMTime {
+        let start = CMSampleBufferGetPresentationTimeStamp(sample)
+        let duration = CMSampleBufferGetDuration(sample)
+        return duration.isNumeric && duration > .zero ? CMTimeAdd(start, duration) : start
     }
 
     static func isKeyframe(_ sample: CMSampleBuffer) -> Bool {
